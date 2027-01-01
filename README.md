@@ -37,7 +37,9 @@ Import this repository into Vercel with the project root set to `.`. The committ
 
 ## Rejoin a match
 
-Choose Play online → Join or rejoin and enter the same code in the original browser profile. Your browser stores a private seat key. Clearing site data removes this key. The invite link contains only the room code. An active match keeps its original seats. A disconnected player can reclaim their current position even after CPU takeover.
+Sign in with Google on the home screen, then choose Play online → Join or rejoin and enter the room code. The same Google account can recover its seat on another device. A successful transfer replaces the previous device's seat key. Guest seats require the original browser profile. To link a guest seat, sign in on the original browser and rejoin the room there first. Only share the room code.
+
+Google profiles store the display name and uploaded photo in Redis, independently of the 24-hour room expiry. Guest profiles stay in local browser storage. The Google option requires Firebase Auth configured for the production domain and VITE_FIREBASE_PROJECT_ID and VITE_FIREBASE_API_KEY set at build time. The local SQLite room server is guest-only.
 
 GitHub Pages serves only offline modes. GitHub Pages deployment is configured through `.github/workflows/pages.yml`; enable Pages with **GitHub Actions** as the deployment source in repository settings. The workflow builds `dist` before publishing it.
 

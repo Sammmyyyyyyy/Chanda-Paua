@@ -6,3 +6,7 @@ dist/
 !.env.example
 
 .rooms.sqlite*
+
+firebase-debug*.log
+.firebase/
+.firebase-auth-setup.json

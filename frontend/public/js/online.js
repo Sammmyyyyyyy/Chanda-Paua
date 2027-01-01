@@ -19,7 +19,10 @@ const Online = (() => {
   async function request(body) {
     const response = await fetch("/api/room", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(await window.Account?.headers()),
+      },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(9000),
     });
@@ -40,8 +43,8 @@ const Online = (() => {
   function apply(s, data) {
     if (session !== s || s.leaving) return;
     if (!data.players) {
-      if(!s.game && s.reconnecting)window.MenuUI.renderLobby(s);
-      s.reconnecting=false;
+      if (!s.game && s.reconnecting) window.MenuUI.renderLobby(s);
+      s.reconnecting = false;
       paint(s);
       return;
     }
@@ -89,13 +92,13 @@ const Online = (() => {
       );
     } catch (e) {
       if (session !== s || s.leaving) return;
-      if ([403, 404].includes(e.status)) {
+      if ([401, 403, 404].includes(e.status)) {
         reset(s);
         document.getElementById("playButton").click();
         window.MenuUI.networkStatus(e.message);
         return;
       }
-      s.reconnecting=true;
+      s.reconnecting = true;
       const msg = e.status === 409 ? e.message : "Reconnecting · " + s.roomCode;
       if (s.game) status.textContent = msg;
       else document.getElementById("lobbyHint").textContent = msg;
@@ -120,6 +123,7 @@ const Online = (() => {
     const key =
       (op === "join" && localStorage.getItem("cp-seat-" + roomCode)) ||
       newKey();
+    await window.Account?.ready();
     const data = await request({ op, roomCode, key, profile });
     localStorage.setItem("cp-seat-" + data.roomCode, key);
     localStorage.setItem("cp-last", data.roomCode);
@@ -147,8 +151,8 @@ const Online = (() => {
       if (s?.leaving) return;
       if (s) {
         clearTimeout(s.timer);
-        s.leaving=true;
-        while(s.busy)await new Promise(resolve=>setTimeout(resolve,50));
+        s.leaving = true;
+        while (s.busy) await new Promise((resolve) => setTimeout(resolve, 50));
         try {
           await request({ op: "leave", key: s.key, roomCode: s.roomCode });
         } catch {}

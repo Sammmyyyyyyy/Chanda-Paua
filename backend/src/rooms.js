@@ -115,14 +115,23 @@ function advance(r, now) {
   }
   return true;
 }
-export function update(r, b, now = Date.now()) {
+export function update(r, b, now = Date.now(), account = null) {
   const { op, key } = b;
   check(
     typeof key === "string" && /^[a-f0-9]{64}$/.test(key),
     "Invalid seat key",
   );
   const hash = digest(key);
-  let i = r.players.findIndex((p) => p?.hash === hash);
+  const owner = account?.id || null;
+  // Only an explicit join can move a seat to another device.
+  let i = owner ? r.players.findIndex((p) => p?.owner === owner) : -1;
+  if (i >= 0 && op !== "join")
+    check(
+      r.players[i].hash === hash,
+      "Your seat is active on another device.",
+      403,
+    );
+  if (i < 0) i = r.players.findIndex((p) => p?.hash === hash && !p.owner);
   let changed = false;
   for (const [j, p] of r.players.entries()) {
     if (!p) continue;
@@ -151,7 +160,7 @@ export function update(r, b, now = Date.now()) {
   if (i < 0 && ["join", "create"].includes(op)) {
     check(
       !r.game,
-      "Match in progress. Rejoin from your original browser.",
+      "Match in progress. Use the original Google account or guest browser.",
       403,
     );
     i = r.players.indexOf(null);
@@ -159,6 +168,7 @@ export function update(r, b, now = Date.now()) {
     const avatar = b.profile?.avatar;
     r.players[i] = {
       hash,
+      owner,
       name:
         String(b.profile?.name || "Player")
           .trim()
@@ -174,6 +184,13 @@ export function update(r, b, now = Date.now()) {
   }
   check(i >= 0, "Seat expired. Join the room again.", 403);
   const me = r.players[i];
+  if (owner && op === "join") {
+    me.owner = owner;
+    me.hash = hash;
+    me.name = b.profile.name;
+    me.avatar = b.profile.avatar;
+    changed = true;
+  }
   if (op === "leave") {
     if (r.game) {
       me.connected = false;

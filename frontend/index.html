@@ -28,7 +28,10 @@
               <p>चंदा पउआ</p>
             </div>
           </div>
-          <button id="profileButton" class="profile-chip"></button>
+          <div class="user-actions">
+            <button id="googleLogin" hidden></button
+            ><button id="profileButton" class="profile-chip"></button>
+          </div>
         </header>
         <div class="front-layout">
           <div class="home-copy">
@@ -84,7 +87,10 @@
           <article>
             <div class="setup-icon">⌁</div>
             <h3>Join or rejoin</h3>
-            <p>Use the same browser and room code to recover your seat.</p>
+            <p>
+              Sign in with the same Google account on the home screen, or use
+              the original guest browser.
+            </p>
             <label class="field-label" for="roomCodeInput">ROOM CODE</label>
             <div class="join-row">
               <input
@@ -239,5 +245,6 @@
     <script src="/js/online.js"></script>
     <script src="/js/game.js"></script>
     <script src="/js/menu.js"></script>
+    <script type="module" src="/account.js"></script>
   </body>
 </html>

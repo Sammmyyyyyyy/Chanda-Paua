@@ -1909,3 +1909,8 @@ input:focus-visible {
 #roomStatus{position:absolute;z-index:2;top:66px;left:50%;transform:translateX(-50%);background:#153629;color:white;border:0;border-radius:16px;padding:5px 12px;font-size:12px;max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:560px){#roomStatus{top:141px}#message{top:177px}}
 @media(max-height:540px){#roomStatus{top:4px;left:6px;transform:none;max-width:55%}}
+
+.user-actions{display:flex;align-items:center;gap:12px}
+#googleLogin{border:1px solid #c4c7c5;border-radius:22px;background:white;color:#1f1f1f;padding:10px 16px;font-size:14px;font-weight:500;min-height:42px}
+#googleLogin:hover{background:#edf4fc}
+@media(max-width:600px){.front-top{flex-wrap:wrap;gap:10px}.user-actions{gap:6px}.user-actions:has(#googleLogin:not([hidden])){width:100%;justify-content:space-between}}

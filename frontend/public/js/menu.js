@@ -28,9 +28,10 @@ const esc = (s) =>
         c
       ],
   );
-function saveProfile() {
+async function saveProfile() {
   profile.name = cleanName(profile.name);
-  localStorage.setItem("cp-profile", JSON.stringify(profile));
+  if (window.Account?.signedIn) profile = await window.Account.save(profile);
+  else localStorage.setItem("cp-profile", JSON.stringify(profile));
   drawProfile();
 }
 function drawProfile() {
@@ -100,8 +101,9 @@ function openSettings() {
     };
 }
 function openProfile() {
+  let draftAvatar = profile.avatar;
   openModal(
-    `<h2>Your player card</h2><p>Choose the name and picture your friends will see in the room.</p><div class="profile-edit">${profile.avatar ? `<img id="avatarPreview" src="${profile.avatar}" alt="Profile photo">` : `<div id="avatarPreview" class="avatar-placeholder">${profile.name.slice(0, 1).toUpperCase()}</div>`}<label class="secondary-action upload-button">Choose photo<input id="avatarFile" type="file" accept="image/*"></label></div><label class="field-label" for="profileName">PLAYER NAME</label><input id="profileName" class="text-field" maxlength="20" value="${esc(profile.name)}"><button id="saveProfile" class="roll profile-save">Save profile</button>`,
+    `<h2>Your player card</h2><p>${window.Account?.signedIn ? "Your name and photo sync across devices with Google." : "Guest profile · saved on this device."}</p><div class="profile-edit">${profile.avatar ? `<img id="avatarPreview" src="${profile.avatar}" alt="Profile photo">` : `<div id="avatarPreview" class="avatar-placeholder">${profile.name.slice(0, 1).toUpperCase()}</div>`}<label class="secondary-action upload-button">Choose photo<input id="avatarFile" type="file" accept="image/*"></label></div><label class="field-label" for="profileName">PLAYER NAME</label><input id="profileName" class="text-field" maxlength="20" value="${esc(profile.name)}"><button id="saveProfile" class="roll profile-save">Save profile</button>`,
   );
   byId("avatarFile").onchange = (e) => {
     let f = e.target.files?.[0];
@@ -115,17 +117,27 @@ function openProfile() {
         x = (img.width - side) / 2,
         y = (img.height - side) / 2;
       c.getContext("2d").drawImage(img, x, y, side, side, 0, 0, 128, 128);
-      profile.avatar = c.toDataURL("image/jpeg", 0.78);
+      draftAvatar = c.toDataURL("image/jpeg", 0.78);
       byId("avatarPreview").outerHTML =
-        `<img id="avatarPreview" src="${profile.avatar}" alt="Profile photo">`;
+        `<img id="avatarPreview" src="${draftAvatar}" alt="Profile photo">`;
       URL.revokeObjectURL(url);
     };
     img.src = url;
   };
-  byId("saveProfile").onclick = () => {
-    profile.name = byId("profileName").value;
-    saveProfile();
-    closeModal();
+  byId("saveProfile").onclick = async (event) => {
+    const btn = event.currentTarget,
+      previous = profile;
+    btn.disabled = true;
+    profile = { name: byId("profileName").value, avatar: draftAvatar };
+    try {
+      await saveProfile();
+      closeModal();
+    } catch (e) {
+      profile = previous;
+      alert(e.message);
+    } finally {
+      btn.disabled = false;
+    }
   };
 }
 function renderLobby(state) {
