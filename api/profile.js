@@ -22,6 +22,7 @@ export default async function handler(req, res) {
     await redis("SET", profileKey(user), JSON.stringify(profile));
     res.json(profile);
   } catch (e) {
+    if(!e.status)console.error("Account service error",e.code||e.name);
     res
       .status(e.status || 503)
       .json({

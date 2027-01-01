@@ -1,3 +1,5 @@
+import { getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { createHash } from "node:crypto";
 import { check } from "./rooms.js";
 import { redis } from "./redis.js";
@@ -7,8 +9,6 @@ export async function identity(req) {
   if (!header) return null;
   check(header.startsWith("Bearer "), "Sign in again.", 401);
   if (!auth) {
-    const { getApps, initializeApp } = await import("firebase-admin/app");
-    const { getAuth } = await import("firebase-admin/auth");
     const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
     check(projectId, "Sign-in temporarily unavailable.", 503);
     auth = getAuth(getApps()[0] || initializeApp({ projectId }));
