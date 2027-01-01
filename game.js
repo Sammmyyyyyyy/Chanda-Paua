@@ -123,7 +123,7 @@ PINFO.forEach((p,i)=>characters.push(makeChar(p,i)));
 const BASE=[[0,2],[1,2],[2,2],[2,1],[2,0],[2,-1],[2,-2],[1,-2],[0,-2],[-1,-2],[-2,-2],[-2,-1],[-2,0],[-2,1],[-2,2],[-1,2],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[0,0]];
 const paths=PINFO.map((_,i)=>BASE.map(([x,z])=>{for(let j=0;j<i;j++) [x,z]=[z,-x];return [x,z]}));
 const safeKey=new Set(safe.map(p=>p.join(','))),GOAL=24;
-let players,turn=0,phase='roll',score=0,faces=null,mode='bot',gameID=0,moveAnim=null,toss=null,sticks=null,winner=null,selectedCam=0,camYaw=0,camPos=[0,5.7,8.5],camAt=[0,.20,0],isDialogOpen=false,toastTimer;
+let players,turn=0,phase='roll',score=0,faces=null,mode='bot',gameID=0,moveAnim=null,toss=null,sticks=null,winner=null,selectedCam=0,camYaw=0,lookYaw=0,lookPitch=0,camPos=[0,1.6,4.1],camAt=[0,1.6,0],isDialogOpen=false,toastTimer,dragLook=null;
 const els={players:$('players'),labels:$('sceneLabels'),message:$('message'),roll:$('roll'),points:$('points'),turnText:$('turnText'),turnDot:$('turnDot'),instruction:$('instruction'),stickFaces:$('stickFaces'),choices:$('choices')};
 const glyphs=['◔','✿','●','◒'];
 function isHuman(p=turn){return mode==='local'||p===0}
@@ -169,10 +169,12 @@ function closeDialog(){$('overlay').hidden=true;isDialogOpen=false;refresh();if(
 $('close').onclick=closeDialog;$('overlay').onclick=e=>{if(e.target===$('overlay'))closeDialog()};
 $('helpBtn').onclick=()=>openDialog(`<h2>How to play</h2><p>Throw all four wooden sticks. The flat cream face is white; the curved dark-wood face is dark.</p><div class="score-grid">${[0,1,2,3,4].map((n)=>`<div><strong>${n===0?4:n===4?8:n}</strong><span>${n} white</span></div>`).join('')}</div><ul><li>Move one goti by the number thrown.</li><li>4 and 8 give another throw. Cutting an opponent's goti also gives another throw.</li><li>Cross-marked squares are safe. Race around the outside, spiral inwards and land exactly on the centre.</li><li>Bring all four gotiyan home to win.</li></ul><p class="note">Prototype rules: gotiyan start on their home square; no capture is required to enter the inner ring. Regional rules can differ.</p>`);
 $('menuBtn').onclick=()=>{openDialog(`<h2>Game settings</h2><p>Choose how to play. Starting a new game resets the board.</p><button class="mode-option" id="botMode"><strong>Play vs computer</strong><small>You and three computer players</small></button><button class="mode-option" id="localMode"><strong>Pass & play</strong><small>Four people on the same device</small></button><button class="mode-option danger" id="restart"><strong>Restart game</strong><small>Keep the current mode</small></button>`);$('botMode').onclick=()=>{closeDialog();setup('bot')};$('localMode').onclick=()=>{closeDialog();setup('local')};$('restart').onclick=()=>{closeDialog();setup(mode)}};
-$('cameraBtn').onclick=()=>{selectedCam=(selectedCam+1)%2;toast(selectedCam?'Board view':'Seated view')};
+$('cameraBtn').onclick=()=>{if(document.pointerLockElement===C)document.exitPointerLock();else C.requestPointerLock?.()};
 els.roll.onclick=()=>{if(winner!==null){setup();return}if(isHuman())throwSticks()};
 els.choices.onclick=e=>{let b=e.target.closest('button');if(b&&phase==='choose'&&isHuman())moveToken(players[turn].tokens[+b.dataset.i])};
-C.addEventListener('pointerdown',e=>{if(phase!=='choose'||!isHuman()||isDialogOpen)return;let rect=C.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top,best=null,d=Infinity;for(let t of legalMoves()){let p=R.project([t.display[0],.15,t.display[1]]),dist=Math.hypot(x-p[0],y-p[1]);if(dist<d){best=t;d=dist}}if(best&&d<Math.max(30,Math.min(C.clientWidth,C.clientHeight)*.075))moveToken(best)});
+C.addEventListener('pointerdown',e=>{if(e.button!==0||isDialogOpen)return;dragLook={x:e.clientX,y:e.clientY,moved:0};C.setPointerCapture(e.pointerId)});
+C.addEventListener('pointermove',e=>{if(document.pointerLockElement===C){lookYaw-=e.movementX*.0028;lookPitch=clamp(lookPitch-e.movementY*.0022,-.72,.58);return}if(!dragLook)return;let dx=e.clientX-dragLook.x,dy=e.clientY-dragLook.y;dragLook.x=e.clientX;dragLook.y=e.clientY;dragLook.moved+=Math.abs(dx)+Math.abs(dy);lookYaw-=dx*.006;lookPitch=clamp(lookPitch-dy*.004,-.72,.58)});
+C.addEventListener('pointerup',e=>{if(dragLook&&dragLook.moved<7&&phase==='choose'&&isHuman()){let rect=C.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top,best=null,d=Infinity;for(let t of legalMoves()){let p=R.project([t.display[0],.15,t.display[1]]),dist=Math.hypot(x-p[0],y-p[1]);if(dist<d){best=t;d=dist}}if(best&&d<Math.max(30,Math.min(C.clientWidth,C.clientHeight)*.075))moveToken(best)}dragLook=null});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isDialogOpen)closeDialog();if(e.code==='Space'&&phase==='roll'&&isHuman()&&!isDialogOpen&&e.target===C){e.preventDefault();throwSticks()}});
 // Actual 3D tokens: red bangle pieces, peanuts, glossy dark seeds and ridged shells.
 function drawToken(t,now){let p=players[t.owner],x=t.display[0],z=t.display[1],y=.11,scale=t.progress===GOAL?.80:1;
@@ -201,14 +203,13 @@ let last=performance.now();
 function render(now){
  let dt=Math.min(80,now-last);last=now;
  let aspect=C.clientWidth/C.clientHeight,portrait=aspect<.85;let viewKey=selectedCam+':'+(mode==='local'?turn:0);if(R.software&&R.viewKey!==viewKey){R.viewKey=viewKey;R.backReady=false}
- let targetYaw=mode==='local'&&selectedCam===0?turn*PI/2:0;
- // Shortest camera turn between four seats.
- let diff=(targetYaw-camYaw+PI*3)%TAU-PI;camYaw+=diff*Math.min(1,dt*.005);
- let pos=selectedCam?[0,11.9,4.15]:portrait?[0,7.6,10.2]:[0,5.7,8.55],at=selectedCam?[0,0,0]:[0,.26,-.12];
- if(aspect<.58){pos[1]*=1.16;pos[2]*=1.12}
- let eye=[pos[2]*Math.sin(camYaw),pos[1],pos[2]*Math.cos(camYaw)],target=[at[2]*Math.sin(camYaw),at[1],at[2]*Math.cos(camYaw)];
+ // The camera sits at the current player's place; mouse input turns the view.
+ let targetYaw=(mode==='local'?turn*PI/2:0)+lookYaw;
+ let diff=(targetYaw-camYaw+PI*3)%TAU-PI;camYaw+=diff*Math.min(1,dt*.008);
+ let radius=4.0,eye=[radius*Math.sin(camYaw),1.63,radius*Math.cos(camYaw)];
+ let target=[eye[0]+Math.sin(camYaw)*Math.cos(lookPitch)*5,eye[1]+Math.sin(lookPitch)*5,eye[2]-Math.cos(camYaw)*Math.cos(lookPitch)*5];
  camPos=camPos.map((v,i)=>mix(v,eye[i],Math.min(1,dt*.008)));camAt=camAt.map((v,i)=>mix(v,target[i],Math.min(1,dt*.008)));
- R.frame(camPos,camAt,(portrait?62:49)*PI/180);
+ R.frame(camPos,camAt,(portrait?76:68)*PI/180);
  if(!R.software||R.needsBackdrop){for(let o of staticScene)R.draw(o);
  for(let s of shadows)R.draw(s);
  for(let [i,ch] of characters.entries()){let near=selectedCam===0&&i===(mode==='local'?turn:0);for(let o of ch.parts){if(near&&o.model[13]>.50)continue;R.draw({...o,model:M4.mul(ch.root,o.model)})}}}if(R.software)R.commitBackdrop();
