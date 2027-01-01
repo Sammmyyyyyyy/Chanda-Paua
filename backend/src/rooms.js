@@ -178,7 +178,7 @@ export function update(r, b, now = Date.now()) {
     if (r.game) {
       me.connected = false;
       me.ready = false;
-      me.seen = now - offline;
+      me.seen = now;
     } else r.players[i] = null;
     changed = true;
   } else {
@@ -217,7 +217,7 @@ export function update(r, b, now = Date.now()) {
     });
     changed = true;
   }
-  if (g && !changed && b.rev === r.rev && i === g.turn) {
+  if (g && b.rev === r.rev && i === g.turn && !changed) {
     if (op === "throw" && g.phase === "roll") {
       roll(g, now);
       changed = true;

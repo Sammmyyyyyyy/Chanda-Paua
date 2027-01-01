@@ -1,8 +1,20 @@
 import { code, check, ttl, update } from "../backend/src/rooms.js";
 const env = process.env;
-const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
-const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
+const key = Object.keys(env).find(k=>/(^|_)(KV_REST_API|UPSTASH_REDIS_REST)_URL$/.test(k)&&env[k.replace(/URL$/,'TOKEN')]);
+const url=key&&env[key],token=key&&env[key.replace(/URL$/,'TOKEN')];
+let connection;
+async function openRedis(){
+ const {createClient}=await import('redis');
+ const client=createClient({url:env.REDIS_URL,socket:{connectTimeout:4000,reconnectStrategy:false}});
+ client.on('error',()=>{connection=null});
+ await client.connect();
+ return client;
+}
 async function redis(...cmd) {
+  if(!url&&env.REDIS_URL){
+   connection??=openRedis().catch(err=>{connection=null;throw err});
+   return (await connection).sendCommand(cmd.map(String));
+  }
   check(url && token, "Room database is not connected.", 503);
   const res = await fetch(url, {
     method: "POST",
