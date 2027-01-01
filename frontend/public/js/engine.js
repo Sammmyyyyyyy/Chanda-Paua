@@ -74,7 +74,7 @@ function stickData(){let dark=[],white=[],seg=14;const P=(i,x)=>{let a=i/seg*Mat
 // Perspective-correct CPU renderer for browsers without WebGL. Same 3D geometry and camera.
 class SoftwareRenderer{
  constructor(canvas){this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});if(!this.ctx)throw Error('Canvas renderer unavailable');this.back=document.createElement('canvas');this.bctx=this.back.getContext('2d',{alpha:false});this.queue=[];this.software=true;this.lastCamera=null;this.backReady=false;this.resize()}
- resize(){let c=this.canvas,q=window.gameSettings?.graphics==='low'?.65:window.gameSettings?.graphics==='balanced'?.82:1,ratio=Math.min(devicePixelRatio||1,1.15)*q,w=Math.max(1,Math.round(c.clientWidth*ratio)),h=Math.max(1,Math.round(c.clientHeight*ratio));if(c.width!==w||c.height!==h){c.width=w;this.back.width=w;this.back.height=h;this.backReady=false}this.width=w;this.height=h}
+ resize(){let c=this.canvas,q=window.gameSettings?.graphics==='low'?.65:window.gameSettings?.graphics==='balanced'?.82:1,ratio=Math.min(devicePixelRatio||1,1.15)*q,w=Math.max(1,Math.round(c.clientWidth*ratio)),h=Math.max(1,Math.round(c.clientHeight*ratio));if(c.width!==w||c.height!==h){c.width=w;c.height=h;this.back.width=w;this.back.height=h;this.backReady=false}this.width=w;this.height=h}
  mesh(data){return {data:Float32Array.from(data),count:data.length/6}}
  frame(eye,at,fov){
   this.resize();this.eye=eye;let key=[...eye,...at,fov];this.needsBackdrop=!this.backReady||!this.lastCamera||key.some((n,i)=>Math.abs(n-this.lastCamera[i])>.045);
