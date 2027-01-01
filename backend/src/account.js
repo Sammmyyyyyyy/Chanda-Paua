@@ -1,20 +1,29 @@
-import { getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 import { createHash } from "node:crypto";
 import { check } from "./rooms.js";
 import { redis } from "./redis.js";
-let auth;
+import {createRemoteJWKSet, jwtVerify} from 'jose';
+const firebaseKeys=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 export async function identity(req) {
   const header = req.headers.authorization;
   if (!header) return null;
   check(header.startsWith("Bearer "), "Sign in again.", 401);
-  if (!auth) {
-    const projectId = process.env.VITE_FIREBASE_PROJECT_ID;
-    check(projectId, "Sign-in temporarily unavailable.", 503);
-    auth = getAuth(getApps()[0] || initializeApp({ projectId }));
-  }
-  const claims = await auth.verifyIdToken(header.slice(7)).catch(() => null);
+  const projectId=process.env.VITE_FIREBASE_PROJECT_ID;
+  check(projectId,'Sign-in temporarily unavailable.',503);
+  const verified=await jwtVerify(header.slice(7),firebaseKeys,{
+    algorithms:['RS256'],
+    issuer:'https://securetoken.google.com/'+projectId,
+    audience:projectId,
+    requiredClaims:['exp','iat','sub','auth_time'],
+    maxTokenAge:3600,
+    clockTolerance:5
+  }).catch(e=>{
+    if(!e.code?.startsWith('ERR_J')||e.code==='ERR_JWKS_TIMEOUT')throw e;
+    return null;
+  });
+  const claims=verified?.payload;
   check(
+    typeof claims?.sub==='string'&&claims.sub.length>0&&claims.sub.length<=128&&
+    typeof claims.auth_time==='number'&&claims.auth_time<=Date.now()/1000+5&&
     claims?.firebase?.sign_in_provider === "google.com" &&
       claims.email_verified === true,
     "Please sign in with Google again.",
