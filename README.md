@@ -24,7 +24,7 @@ vercel.json               Vercel build and output settings
 
 ## Run locally
 
-Install dependencies once with `npm install`, then run `npm run dev` for the frontend. Use `npx vercel dev` when you also want to run the serverless `/api/health` endpoint locally. Online rooms need an internet connection and load PeerJS from a CDN.
+Install dependencies once with `npm install`, then run `npm run dev` for the frontend. Use `npx vercel dev` when you also want to run the serverless `/api/health` endpoint locally. The Vite dev server runs the room API locally using Node 24 SQLite in .rooms.sqlite.
 
 ## Camera
 - Drag on the game view to look around from the current player's seat.
@@ -33,11 +33,13 @@ Install dependencies once with `npm install`, then run `npm run dev` for the fro
 
 ## Deploy on Vercel
 
-Import this repository into Vercel with the project root set to `.`. The committed `vercel.json` runs `npm run build`, serves `dist`, and deploys `api/health.js` as `/api/health`. No extra build settings or environment variables are needed.
+Import this repository into Vercel with the project root set to `.`. The committed `vercel.json` runs `npm run build`, serves `dist`, and deploys the room and health endpoints. Connect Redis to the Production environment before deployment. See [backend setup](backend/README.md).
 
-Online rooms use PeerJS Cloud for connection signaling; WebRTC carries game data between players. The public signaling service is shared, and some network configurations may prevent direct peer connections. The backend health endpoint is separate from room gameplay; the game currently has no database or account server.
+## Rejoin a match
 
-GitHub Pages deployment is configured through `.github/workflows/pages.yml`; enable Pages with **GitHub Actions** as the deployment source in repository settings. The workflow builds `dist` before publishing it.
+Choose Play online → Join or rejoin and enter the same code in the original browser profile. Your browser stores a private seat key. Clearing site data removes this key. The invite link contains only the room code. An active match keeps its original seats. A disconnected player can reclaim their current position even after CPU takeover.
+
+GitHub Pages serves only offline modes. GitHub Pages deployment is configured through `.github/workflows/pages.yml`; enable Pages with **GitHub Actions** as the deployment source in repository settings. The workflow builds `dist` before publishing it.
 
 ## About this project
 **Vibe-coded prototype:** The game concept, scoring rules and creative direction were provided by Samyak. The implementation was generated with ChatGPT through iterative prompting, rather than manually coded by Samyak.

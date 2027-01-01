@@ -1905,3 +1905,7 @@ input:focus-visible {
     font-size: 10px;
   }
 }
+
+#roomStatus{position:absolute;z-index:2;top:66px;left:50%;transform:translateX(-50%);background:#153629;color:white;border:0;border-radius:16px;padding:5px 12px;font-size:12px;max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:560px){#roomStatus{top:141px}#message{top:177px}}
+@media(max-height:540px){#roomStatus{top:4px;left:6px;transform:none;max-width:55%}}

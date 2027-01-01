@@ -858,48 +858,13 @@ function refresh() {
         `<button class="choice" data-i="${t.i}">Goti ${t.i + 1} · ${t.progress === 0 ? "safe start" : t.progress + " steps"}</button>`,
     )
     .join("");
-  Online.broadcast({
-    motion: moveAnim
-      ? {
-          i: moveAnim.token.i,
-          route: moveAnim.route,
-          duration: moveAnim.duration,
-          elapsed: performance.now() - moveAnim.start,
-        }
-      : null,
-    turn,
-    phase,
-    score,
-    faces,
-    winner,
-    players: players.map((p) => ({
-      name: p.name,
-      avatar: p.avatar,
-      onlineHuman: p.onlineHuman,
-      tokens: p.tokens.map((t) => ({
-        owner: t.owner,
-        i: t.i,
-        progress: t.progress,
-        display: t.display,
-        target: t.target,
-      })),
-    })),
-    toss: toss
-      ? {
-          owner: toss.owner,
-          elapsed: performance.now() - toss.start,
-          arr: toss.arr,
-        }
-      : null,
-    sticks: sticks ? { owner: sticks.owner, arr: sticks.arr } : null,
-  });
 }
 function rotateXZ(x, z, p) {
   for (let i = 0; i < p; i++) [x, z] = [z, -x];
   return [x, z];
 }
 function throwSticks() {
-  if (mode === "online" && !Online.host) {
+  if (mode === "online") {
     if (isHuman() && phase === "roll") Online.sendAction({ type: "throw" });
     return;
   }
@@ -977,7 +942,7 @@ function pickBot(opts) {
 }
 function moveToken(t) {
   if (phase !== "choose" || !t || !legalMoves().includes(t)) return;
-  if (mode === "online" && !Online.host) {
+  if (mode === "online") {
     Online.sendAction({ type: "move", token: t.i });
     return;
   }
@@ -1083,7 +1048,8 @@ $("cameraBtn").onclick = () => {
 };
 els.roll.onclick = () => {
   if (winner !== null) {
-    setup();
+    if (mode === "online") Online.sendAction({ type: "again" });
+    else setup();
     return;
   }
   if (isHuman()) throwSticks();
@@ -1449,62 +1415,58 @@ function render(now) {
   requestAnimationFrame(render);
 }
 window.GameNet = {
-  startOnline() {
-    setup("online");
-    window.MenuUI?.enterGame();
-  },
   dismissDialog() {
     isDialogOpen = false;
     refresh();
   },
-  hostAction(slot, action) {
-    if (!Online.host || slot !== turn || !action) return;
-    if (action.type === "throw" && phase === "roll") throwSticks();
-    else if (action.type === "move" && phase === "choose") {
-      let t = players[turn]?.tokens?.[action.token];
-      if (t) moveToken(t);
-    }
-  },
-  applySnapshot(s) {
-    if (!s || !Array.isArray(s.players)) return;
-    if (s.phase === "toss" && phase !== "toss") window.MenuUI?.playThrowSound();
+  applySnapshot(g, seats) {
+    const sound = g.phase === "toss" && phase !== "toss";
     mode = "online";
-    turn = s.turn;
-    phase = s.phase;
-    score = s.score;
-    faces = s.faces;
-    winner = s.winner;
-    players = s.players.map((p, i) => ({
+    turn = g.turn;
+    phase = g.phase;
+    score = g.score;
+    winner = g.winner;
+    players = g.board.map((row, i) => ({
       ...PINFO[i],
-      ...p,
-      tokens: p.tokens.map((t) => ({ ...t })),
+      name: seats[i]?.name || PINFO[i].name,
+      avatar: seats[i]?.avatar,
+      onlineHuman: !!seats[i],
+      tokens: row.map((progress, j) => ({ owner: i, i: j, progress })),
     }));
-    toss = s.toss
-      ? { ...s.toss, start: performance.now() - s.toss.elapsed }
-      : null;
-    sticks = s.sticks || null;
-    moveAnim = s.motion
-      ? {
-          ...s.motion,
-          token: players[turn].tokens[s.motion.i],
-          start: performance.now() - s.motion.elapsed,
-        }
-      : null;
-    layoutTokens();
-    refresh();
-    if (phase === "win") toast(players[winner].name + " wins!");
-  },
-  dropSlot(slot) {
-    if (players?.[slot]) {
-      players[slot].onlineHuman = false;
-      if (turn === slot) {
-        if (phase === "roll") throwSticks();
-        else if (phase === "choose" && legalMoves().length)
-          moveToken(pickBot(legalMoves()));
-      }
-      refresh();
-      toast(players[slot].name + " disconnected; CPU will continue");
+    layoutTokens(true);
+    faces = g.score ? g.sticks.faces : null;
+    const obj = g.sticks && {
+      owner: g.sticks.owner,
+      start: performance.now() - g.elapsed,
+      arr: g.sticks.faces.map((white, i) => ({
+        white,
+        x0: (i - 1.5) * 0.11,
+        dx: (i - 1.5) * 0.39,
+        z0: 3.82,
+        dz: 3.02,
+        finalYaw: PI / 2 + (i % 2 ? 0.08 : -0.08),
+        spin: TAU * (2 + (i % 2)) + (white ? PI : 0),
+        delay: i * 30,
+      })),
+    };
+    toss = phase === "toss" ? obj : null;
+    sticks = toss ? null : obj;
+    moveAnim = null;
+    if (phase === "move") {
+      const token = players[turn].tokens[g.token];
+      moveAnim = {
+        token,
+        start: performance.now() - g.elapsed,
+        duration: g.due - g.at,
+        route: [
+          token.display.slice(),
+          ...paths[turn].slice(token.progress + 1, token.progress + score + 1),
+        ],
+      };
     }
+    refresh();
+    if (sound) window.MenuUI?.playThrowSound();
+    if (phase === "win") toast(players[winner].name + " wins!");
   },
 };
 setup();

@@ -1,307 +1,171 @@
-/* Small peer-to-peer room layer. The host owns the board state; other peers send turn actions. */
 "use strict";
 const Online = (() => {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let peer = null,
-    connections = new Map(),
-    hostConn = null,
-    host = false,
-    localIndex = 0,
-    roomCode = "",
-    roster = [],
-    started = false;
-  const status = (text) => window.MenuUI?.networkStatus(text);
-  const publishLobby = () => {
-    const payload = {
-      type: "lobby",
-      roomCode,
-      players: roster,
-      started,
-      hostPeer: peer?.id,
-    };
-    for (const c of connections.values()) if (c.open) c.send(payload);
-    window.MenuUI?.renderLobby({
-      roomCode,
-      players: roster,
-      started,
-      host,
-      localIndex,
-    });
+  let session = null;
+  const status = document.createElement("button");
+  status.id = "roomStatus";
+  status.hidden = true;
+  document.getElementById("game").append(status);
+  status.onclick = () => {
+    if (session)
+      navigator.clipboard
+        ?.writeText(session.roomCode)
+        .then(() => toast("Room code copied"))
+        .catch(() => toast(session.roomCode));
   };
-  function teardown() {
-    host = false;
-    for (const c of connections.values())
-      try {
-        c.close();
-      } catch {}
-    connections.clear();
-    if (hostConn) {
-      let old = hostConn;
-      hostConn = null;
-      old.close();
-    }
-    if (peer) {
-      peer.destroy();
-      peer = null;
-    }
-    host = false;
-    started = false;
-    roster = [];
-    localIndex = 0;
-    roomCode = "";
-  }
-  function makePeer(id) {
-    return new Promise((resolve, reject) => {
-      let p = new Peer(id, { debug: 0 });
-      let timer = setTimeout(() => {
-        p.destroy();
-        reject(Error("Connection timed out. Try again."));
-      }, 12000);
-      p.once("open", () => {
-        clearTimeout(timer);
-        resolve(p);
-      });
-      p.once("error", (e) => {
-        clearTimeout(timer);
-        reject(e);
-      });
+  const newKey = () =>
+    Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) =>
+      x.toString(16).padStart(2, "0"),
+    ).join("");
+  async function request(body) {
+    const response = await fetch("/api/room", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(9000),
     });
+    const data = await response.json();
+    if (!response.ok)
+      throw Object.assign(Error(data.error), { status: response.status });
+    return data;
   }
-  function connectHandlers(p) {
-    p.on("connection", (c) => {
-      if (!host) return;
-      c.on("data", (m) => {
-        if (m?.type === "hello") {
-          if (c.__slot !== undefined) return;
-          if (started) {
-            c.send({ type: "reject", reason: "Match already started." });
-            return;
-          }
-          if (roster.filter(Boolean).length >= 4) {
-            c.send({
-              type: "reject",
-              reason: "This room already has four players.",
-            });
-            c.close();
-            return;
-          }
-          let slot = roster.findIndex((x, i) => i > 0 && !x);
-          if (slot < 0) slot = roster.length;
-          roster[slot] = {
-            name: String(m.profile?.name || "Player").slice(0, 20),
-            avatar: /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]{1,30000}$/.test(
-              m.profile?.avatar,
-            )
-              ? m.profile.avatar
-              : "",
-            ready: false,
-            peer: c.peer,
-          };
-          connections.set(c.peer, c);
-          c.__slot = slot;
-          c.send({
-            type: "welcome",
-            roomCode,
-            localIndex: slot,
-            players: roster,
-            started,
-          });
-          publishLobby();
-        } else if (
-          m?.type === "ready" &&
-          Number.isInteger(c.__slot) &&
-          !started
-        ) {
-          roster[c.__slot].ready = !!m.ready;
-          publishLobby();
-        } else if (
-          m?.type === "action" &&
-          started &&
-          Number.isInteger(c.__slot) &&
-          window.GameNet
-        ) {
-          window.GameNet.hostAction(c.__slot, m.action);
-        }
-      });
-      c.on("close", () => {
-        if (
-          host &&
-          connections.get(c.peer) === c &&
-          Number.isInteger(c.__slot)
-        ) {
-          roster[c.__slot] = null;
-          connections.delete(c.peer);
-          while (roster.length > 1 && roster.at(-1) == null) roster.pop();
-          if (started) window.GameNet?.dropSlot(c.__slot);
-          publishLobby();
-        } else connections.delete(c.peer);
-      });
-      c.on("error", () => {});
+  function paint(s) {
+    const offline = s.players.find((p) => p && !p.connected);
+    status.hidden = !s.game;
+    status.textContent =
+      s.roomCode +
+      " · " +
+      (s.host ? "You host" : "Host: " + (s.players[s.hostIndex]?.name || "…")) +
+      (offline ? " · " + offline.name + " offline" : "");
+  }
+  function apply(s, data) {
+    if (session !== s || s.leaving) return;
+    if (!data.players) {
+      paint(s);
+      return;
+    }
+    const wasHost = s.host,
+      first = !s.game;
+    Object.assign(s, data, {
+      host: data.localIndex === data.hostIndex,
+      started: !!data.game,
     });
+    paint(s);
+    if (s.game) {
+      if (first) {
+        gameID++;
+        lookYaw = lookPitch = 0;
+        window.MenuUI.enterGame();
+      }
+      window.GameNet.applySnapshot(s.game, s.players);
+      if (!wasHost && s.host && !first) toast("You are now the host");
+    } else window.MenuUI.renderLobby(s);
   }
-  async function create(profile) {
-    teardown();
-    status("Creating room…");
-    for (let tries = 0; tries < 5; tries++) {
-      roomCode = Array.from(
-        { length: 6 },
-        () => alphabet[Math.floor(Math.random() * alphabet.length)],
-      ).join("");
-      try {
-        peer = await makePeer("cp" + roomCode);
-        host = true;
-        localIndex = 0;
-        roster = [
-          {
-            name: profile.name,
-            avatar: profile.avatar || "",
-            ready: true,
-            peer: peer.id,
-          },
-        ];
-        connectHandlers(peer);
-        publishLobby();
-        status("Room ready");
-        return { roomCode };
-      } catch (e) {
-        if (peer) {
-          peer.destroy();
-          peer = null;
-        }
-        if (
-          !/unavailable|taken|ID-TAKEN|unavailable/i.test(
-            String(e.type || e.message),
-          )
-        )
-          throw e;
+  function reset(s) {
+    clearTimeout(s.timer);
+    session = null;
+    status.hidden = true;
+    window.MenuUI.showHome();
+  }
+  async function sync(s, op = "poll", extra = {}) {
+    if (!s || s !== session || s.leaving) return;
+    if (s.busy) {
+      if (op !== "poll") s.pending = { op, extra, rev: s.rev };
+      return;
+    }
+    s.busy = true;
+    clearTimeout(s.timer);
+    try {
+      apply(
+        s,
+        await request({
+          roomCode: s.roomCode,
+          key: s.key,
+          rev: s.rev,
+          op,
+          ...extra,
+        }),
+      );
+    } catch (e) {
+      if (session !== s || s.leaving) return;
+      if ([403, 404].includes(e.status)) {
+        reset(s);
+        document.getElementById("playButton").click();
+        window.MenuUI.networkStatus(e.message);
+        return;
+      }
+      const msg = e.status === 409 ? e.message : "Reconnecting · " + s.roomCode;
+      if (s.game) status.textContent = msg;
+      else document.getElementById("lobbyHint").textContent = msg;
+    } finally {
+      s.busy = false;
+      if (session === s && !s.leaving) {
+        const queued = s.pending;
+        s.pending = null;
+        if (queued && queued.rev === s.rev) sync(s, queued.op, queued.extra);
+        else
+          s.timer = setTimeout(
+            () => sync(s),
+            s.game && ["move", "wait", "toss"].includes(s.game.phase)
+              ? 450
+              : 1200,
+          );
       }
     }
-    throw Error("Could not reserve a room code. Please try again.");
   }
-  async function join(code, profile) {
-    teardown();
-    roomCode = String(code)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "")
-      .slice(0, 6);
-    if (roomCode.length !== 6)
-      throw Error("Enter the six-character room code.");
-    status("Connecting…");
-    peer = await makePeer();
-    let c = peer.connect("cp" + roomCode, { reliable: true });
-    hostConn = c;
-    return new Promise((resolve, reject) => {
-      let timer = setTimeout(() => {
-        teardown();
-        reject(Error("Room not found or host is offline."));
-      }, 12000);
-      c.on("open", () => c.send({ type: "hello", profile }));
-      c.on("data", (m) => {
-        if (m?.type === "reject") {
-          clearTimeout(timer);
-          teardown();
-          reject(Error(m.reason));
-          return;
-        }
-        if (m?.type === "welcome") {
-          clearTimeout(timer);
-          host = false;
-          localIndex = m.localIndex;
-          roster = m.players;
-          started = m.started;
-          connectHandlers(peer);
-          window.MenuUI?.renderLobby({
-            roomCode,
-            players: roster,
-            started,
-            host,
-            localIndex,
-          });
-          resolve({ roomCode });
-        } else if (m?.type === "lobby") {
-          roster = m.players;
-          started = m.started;
-          window.MenuUI?.renderLobby({
-            roomCode: m.roomCode,
-            players: roster,
-            started,
-            host,
-            localIndex,
-          });
-        } else if (m?.type === "snapshot" && window.GameNet) {
-          window.GameNet.applySnapshot(m.state);
-        }
-      });
-      c.on("error", (e) => {
-        clearTimeout(timer);
-        teardown();
-        reject(Error("Could not connect to that room."));
-      });
-      c.on("close", () => {
-        status("Host disconnected.");
-        if (c === hostConn) {
-          hostConn = null;
-          teardown();
-          window.MenuUI?.showHome();
-          alert("Host disconnected. The room has closed.");
-        }
-      });
-    });
+  async function connect(op, profile, roomCode = "") {
+    roomCode = roomCode.trim().toUpperCase();
+    const key =
+      (op === "join" && localStorage.getItem("cp-seat-" + roomCode)) ||
+      newKey();
+    const data = await request({ op, roomCode, key, profile });
+    localStorage.setItem("cp-seat-" + data.roomCode, key);
+    localStorage.setItem("cp-last", data.roomCode);
+    document.getElementById("roomCodeInput").value = data.roomCode;
+    session = { key };
+    apply(session, data);
+    session.timer = setTimeout(() => sync(session), 1000);
   }
-  function sendReady(value) {
-    if (host) {
-      roster[0].ready = value;
-      publishLobby();
-    } else hostConn?.send({ type: "ready", ready: value });
-  }
-  function start() {
-    if (
-      !host ||
-      started ||
-      roster.filter(Boolean).length < 2 ||
-      roster.filter(Boolean).some((p) => !p.ready)
-    )
-      return false;
-    started = true;
-    publishLobby();
-    window.GameNet?.startOnline(roster);
-    return true;
-  }
-  function sendAction(action) {
-    if (host) window.GameNet?.hostAction(localIndex, action);
-    else hostConn?.send({ type: "action", action });
-  }
-  function broadcast(state) {
-    if (!host || !started) return;
-    for (const c of connections.values())
-      if (c.open) c.send({ type: "snapshot", state });
-  }
-  function leave() {
-    teardown();
-    window.MenuUI?.showHome();
-  }
+  window.addEventListener("online", () => {
+    if (session) sync(session);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && session) sync(session);
+  });
   return {
-    create,
-    join,
-    sendReady,
-    start,
-    sendAction,
-    broadcast,
-    leave,
-    get host() {
-      return host;
+    create: (p) => connect("create", p),
+    join: (id, p) => connect("join", p, id),
+    sendReady: (ready) => sync(session, "ready", { ready }),
+    start: () => sync(session, "start"),
+    sendAction: (a) => {
+      if (session) sync(session, a.type, { token: a.token });
     },
-    get started() {
-      return started;
+    leave: async () => {
+      const s = session;
+      if (s?.leaving) return;
+      if (s) {
+        clearTimeout(s.timer);
+        s.leaving=true;
+        while(s.busy)await new Promise(resolve=>setTimeout(resolve,50));
+        try {
+          await request({ op: "leave", key: s.key, roomCode: s.roomCode });
+        } catch {}
+      }
+      reset(s || {});
+    },
+    get host() {
+      return session?.host;
     },
     get localIndex() {
-      return localIndex;
+      return session?.localIndex ?? 0;
     },
     get players() {
-      return roster;
+      return session?.players || [];
     },
     get roomCode() {
-      return roomCode;
+      return session?.roomCode;
+    },
+    get started() {
+      return !!session?.game;
     },
   };
 })();

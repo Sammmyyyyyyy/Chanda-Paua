@@ -142,13 +142,13 @@ function renderLobby(state) {
     let p = state.players[i],
       mine = i === state.localIndex;
     return p
-      ? `<article class="lobby-player ${mine ? "mine" : ""}"><div class="lobby-avatar">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : `${esc(p.name.slice(0, 1).toUpperCase())}`}</div><div class="lobby-player-copy"><strong>${esc(p.name)}${mine ? " (you)" : ""}</strong><span>${i === 0 ? "HOST · " : ""}${p.ready ? "Ready" : "Not ready"}</span></div><b class="ready-mark ${p.ready ? "is-ready" : ""}">${p.ready ? "✓" : "…"}</b></article>`
+      ? `<article class="lobby-player ${mine ? "mine" : ""}"><div class="lobby-avatar">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : `${esc(p.name.slice(0, 1).toUpperCase())}`}</div><div class="lobby-player-copy"><strong>${esc(p.name)}${mine ? " (you)" : ""}</strong><span>${i === state.hostIndex ? "HOST · " : ""}${!p.connected ? "Reconnecting…" : p.ready ? "Ready" : "Not ready"}</span></div><b class="ready-mark ${p.ready ? "is-ready" : ""}">${p.ready ? "✓" : "…"}</b></article>`
       : `<article class="lobby-player empty-seat"><div class="lobby-avatar">＋</div><div class="lobby-player-copy"><strong>Open seat</strong><span>Waiting for a friend</span></div></article>`;
   }).join("");
   const canStart =
     state.host &&
     state.players.filter(Boolean).length >= 2 &&
-    state.players.filter(Boolean).every((p) => p.ready);
+    state.players.filter(Boolean).every((p) => p.connected && p.ready);
   byId("startGameButton").hidden = !state.host;
   byId("startGameButton").disabled = !canStart;
   byId("readyButton").hidden = state.host;
@@ -184,8 +184,6 @@ async function connectRoom(create) {
   ];
   buttons.forEach((button) => (button.disabled = true));
   try {
-    if (!window.Peer)
-      throw Error("Online service unavailable. Reload to retry or play solo.");
     if (create) await Online.create(profile);
     else await Online.join(byId("roomCodeInput").value, profile);
     networkStatus("");
@@ -273,6 +271,7 @@ window.MenuUI = {
 setSettings();
 drawProfile();
 show("homeScreen");
+byId("roomCodeInput").value = localStorage.getItem("cp-last") || "";
 const qp = new URLSearchParams(location.search).get("room");
 if (qp) {
   show("setupScreen");
