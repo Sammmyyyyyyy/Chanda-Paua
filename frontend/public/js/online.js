@@ -40,6 +40,8 @@ const Online = (() => {
   function apply(s, data) {
     if (session !== s || s.leaving) return;
     if (!data.players) {
+      if(!s.game && s.reconnecting)window.MenuUI.renderLobby(s);
+      s.reconnecting=false;
       paint(s);
       return;
     }
@@ -93,6 +95,7 @@ const Online = (() => {
         window.MenuUI.networkStatus(e.message);
         return;
       }
+      s.reconnecting=true;
       const msg = e.status === 409 ? e.message : "Reconnecting · " + s.roomCode;
       if (s.game) status.textContent = msg;
       else document.getElementById("lobbyHint").textContent = msg;
