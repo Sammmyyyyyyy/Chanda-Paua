@@ -1,0 +1,17 @@
+{
+  "name": "chanda-paua",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "vite --config frontend/vite.config.js",
+    "build": "vite build --config frontend/vite.config.js",
+    "preview": "vite preview --config frontend/vite.config.js"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}
