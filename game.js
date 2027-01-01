@@ -126,9 +126,11 @@ const safeKey=new Set(safe.map(p=>p.join(','))),GOAL=24;
 let players,turn=0,phase='roll',score=0,faces=null,mode='bot',gameID=0,moveAnim=null,toss=null,sticks=null,winner=null,selectedCam=0,camYaw=0,lookYaw=0,lookPitch=0,camPos=[0,1.6,4.1],camAt=[0,1.6,0],isDialogOpen=false,toastTimer,dragLook=null;
 const els={players:$('players'),labels:$('sceneLabels'),message:$('message'),roll:$('roll'),points:$('points'),turnText:$('turnText'),turnDot:$('turnDot'),instruction:$('instruction'),stickFaces:$('stickFaces'),choices:$('choices')};
 const glyphs=['◔','✿','●','◒'];
-function isHuman(p=turn){return mode==='local'||p===0}
+const safeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function isHuman(p=turn){return mode==='local'||(mode==='online'?!!Online.players[p]&&p===Online.localIndex:p===0)}
+function isBot(p=turn){return mode==='bot'?p!==0:mode==='online'?!Online.players[p]:false}
 function later(fn,delay){let id=gameID;setTimeout(()=>{if(id===gameID)fn()},delay)}
-function setup(newMode=mode){gameID++;mode=newMode;players=PINFO.map((p,i)=>({...p,name:i===0?(mode==='local'?'Player 1':'You'):p.name,tokens:Array.from({length:4},(_,j)=>({owner:i,i:j,progress:0,display:[0,0],key:i+'-'+j}))}));turn=0;phase='roll';score=0;faces=null;sticks=null;toss=null;moveAnim=null;winner=null;selectedCam=0;toast(mode==='local'?'Player 1 starts':'Your game is ready');refresh();layoutTokens(true)}
+function setup(newMode=mode){gameID++;mode=newMode;players=PINFO.map((p,i)=>{let online=mode==='online'?Online.players[i]:null,isReal=!!online;return {...p,name:mode==='local'?(i===0?'Player 1':p.name):isReal?online.name:mode==='online'?['Mohan','Gauri','Bansi'][Math.max(0,i-1)]+' · CPU':i===0?'You':p.name,avatar:online?.avatar||'',onlineHuman:isReal,tokens:Array.from({length:4},(_,j)=>({owner:i,i:j,progress:0,display:[0,0],key:i+'-'+j}))}});turn=0;phase='roll';score=0;faces=null;sticks=null;toss=null;moveAnim=null;winner=null;selectedCam=0;layoutTokens(true);toast(mode==='local'?'Player 1 starts':'Your game is ready');refresh()}
 function getCoord(t){return paths[t.owner][t.progress]}
 function layoutTokens(init=false, exclusions=[]){
  let groups={};for(let p of players)for(let t of p.tokens){let key=getCoord(t).join(',');(groups[key]??=[]).push(t)}
@@ -138,8 +140,8 @@ function legalMoves(){if(!players)return [];return players[turn].tokens.filter(t
 function countScore(a){const n=a.filter(Boolean).length;return n===4?8:n===0?4:n}
 function toast(msg){els.message.textContent=msg;els.message.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>els.message.classList.remove('show'),2600)}
 function refresh(){
- els.players.innerHTML=players.map((p,i)=>`<div class="player ${i===turn?'active':''}" style="--pc:${p.color}"><div class="avatar">${glyphs[i]}</div><div><h3>${p.name}${i!==0&&mode==='bot'?' · CPU':''}</h3><p>${p.bot}</p><div class="pips" aria-label="${p.tokens.filter(t=>t.progress===GOAL).length} of 4 home">${p.tokens.map(t=>`<i class="${t.progress===GOAL?'done':''}"></i>`).join('')}</div></div></div>`).join('');
- els.labels.innerHTML=players.map((p,i)=>`<div id="label${i}" class="scene-label ${i===turn?'active':''} ${i===0?'self':''}" style="--pc:${p.color}">${p.name}</div>`).join('');
+ els.players.innerHTML=players.map((p,i)=>`<div class="player ${i===turn?'active':''}" style="--pc:${p.color}"><div class="avatar">${p.avatar?`<img src="${safeHtml(p.avatar)}" alt="">`:glyphs[i]}</div><div><h3>${safeHtml(p.name)}${mode==='bot'&&i>0?' · CPU':mode==='online'&&!p.onlineHuman?' · CPU':''}</h3><p>${safeHtml(p.bot)}</p><div class="pips" aria-label="${p.tokens.filter(t=>t.progress===GOAL).length} of 4 home">${p.tokens.map(t=>`<i class="${t.progress===GOAL?'done':''}"></i>`).join('')}</div></div></div>`).join('');
+ els.labels.innerHTML=players.map((p,i)=>`<div id="label${i}" class="scene-label ${i===turn?'active':''} ${i===0?'self':''}" style="--pc:${p.color}">${safeHtml(p.name)}</div>`).join('');
  els.turnDot.style.background=players[turn].color;
  els.turnText.textContent=winner!==null?'GAME OVER':isHuman()?(mode==='local'?players[turn].name.toUpperCase()+"'S TURN":'YOUR TURN'):players[turn].name.toUpperCase()+"’S TURN";
  els.instruction.textContent=winner!==null?players[winner].name+' wins!':phase==='roll'?(isHuman()?'Throw the four sticks':players[turn].name+' is ready'):phase==='toss'?'Sticks in the air…':phase==='choose'?(isHuman()?'Choose a goti to move':'Choosing a goti…'):phase==='move'?'Moving the goti…':'Next turn…';
@@ -149,20 +151,22 @@ function refresh(){
  if(winner!==null){els.roll.disabled=false;els.roll.querySelector('span').textContent='Play again'}else els.roll.querySelector('span').textContent=phase==='toss'?'Throwing…':'Throw sticks';
  let opts=phase==='choose'&&isHuman()?legalMoves():[];
  els.choices.classList.toggle('show',opts.length>0);els.choices.innerHTML=opts.map(t=>`<button class="choice" data-i="${t.i}">Goti ${t.i+1} · ${t.progress===0?'safe start':t.progress+' steps'}</button>`).join('');
+ Online.broadcast({turn,phase,score,faces,winner,players:players.map(p=>({name:p.name,avatar:p.avatar,onlineHuman:p.onlineHuman,tokens:p.tokens.map(t=>({owner:t.owner,i:t.i,progress:t.progress,display:t.display,target:t.target}))})),toss:toss?{owner:toss.owner,elapsed:performance.now()-toss.start,arr:toss.arr}:null,sticks:sticks?{owner:sticks.owner,arr:sticks.arr}:null});
 }
 function rotateXZ(x,z,p){for(let i=0;i<p;i++) [x,z]=[z,-x];return [x,z]}
 function throwSticks(){
+ if(mode==='online'&&!Online.host){Online.sendAction({type:'throw'});return}
  if(isDialogOpen||phase!=='roll'||winner!==null)return;
  faces=Array.from({length:4},()=>Math.random()<.5);score=countScore(faces);phase='toss';let now=performance.now();
- toss={start:now,owner:turn,arr:faces.map((white,i)=>({white, x0:(i-1.5)*.22,dx:(i-1.5)*.39+(Math.random()-.5)*.10,z0:3.65,dz:3.02+(Math.random()-.5)*.21,finalYaw:PI/2+(Math.random()-.5)*.45,spin:TAU*(2+i%2)+(white?PI:0),delay:i*30}))};sticks=null;refresh();
+ toss={start:now,owner:turn,arr:faces.map((white,i)=>({white, x0:(i-1.5)*.11,dx:(i-1.5)*.39+(Math.random()-.5)*.10,z0:3.82,dz:3.02+(Math.random()-.5)*.21,finalYaw:PI/2+(Math.random()-.5)*.45,spin:TAU*(2+i%2)+(white?PI:0),delay:i*30}))};sticks=null;window.MenuUI?.playThrowSound();refresh();
  later(()=>{sticks=toss;toss=null;phase='choose';refresh();toast(score===8?'Chanda! 8 steps · extra turn':score===4?'Paua! 4 steps · extra turn':score+' step'+(score===1?'':'s'));let opts=legalMoves();if(!opts.length){phase='wait';refresh();toast('No legal move — exact finish required');later(()=>endTurn(score===4||score===8),900)}
- else if(!isHuman()){later(()=>{if(phase==='choose')moveToken(pickBot(opts))},650)}},1380)
+ else if(isBot()){later(()=>{if(phase==='choose')moveToken(pickBot(opts))},650)}},1380)
 }
 function pickBot(opts){return opts.slice().sort((a,b)=>rank(b)-rank(a))[0];function rank(t){let dest=t.progress+score,key=paths[t.owner][dest].join(',');let cut=!safeKey.has(key)&&players.some((p,i)=>i!==turn&&p.tokens.some(q=>getCoord(q).join(',')===key));return (dest===GOAL?70:0)+(cut?90:0)+(safeKey.has(key)?12:0)+dest+Math.random()*8}}
-function moveToken(t){if(phase!=='choose'||!t||!legalMoves().includes(t))return;phase='move';const begin=t.progress,end=begin+score,route=[t.display.slice(),...paths[turn].slice(begin+1,end+1)],duration=score*170+100;moveAnim={token:t,route,start:performance.now(),duration};refresh();later(()=>{t.progress=end;moveAnim=null;let captured=false,key=getCoord(t).join(',');if(!safeKey.has(key)){for(let [i,p] of players.entries())if(i!==turn)for(let other of p.tokens)if(other.progress!==GOAL&&getCoord(other).join(',')===key){other.progress=0;captured=true}}
+function moveToken(t){if(phase!=='choose'||!t||!legalMoves().includes(t))return;if(mode==='online'&&!Online.host){Online.sendAction({type:'move',token:t.i});return}phase='move';const begin=t.progress,end=begin+score,route=[t.display.slice(),...paths[turn].slice(begin+1,end+1)],duration=score*170+100;moveAnim={token:t,route,start:performance.now(),duration};refresh();later(()=>{t.progress=end;moveAnim=null;let captured=false,key=getCoord(t).join(',');if(!safeKey.has(key)){for(let [i,p] of players.entries())if(i!==turn)for(let other of p.tokens)if(other.progress!==GOAL&&getCoord(other).join(',')===key){other.progress=0;captured=true}}
  layoutTokens();if(captured)toast('Goti cut! Extra turn');else if(end===GOAL)toast('Goti reached home!');
  if(players[turn].tokens.every(q=>q.progress===GOAL)){winner=turn;phase='win';refresh();later(()=>openWin(),450);return}phase='wait';refresh();later(()=>endTurn(captured||score===4||score===8),620)},duration)}
-function endTurn(extra){if(winner!==null)return;if(!extra)turn=(turn+1)%4;phase='roll';score=0;faces=null;refresh();if(extra)toast(players[turn].name+' gets another throw');if(!isHuman())later(()=>throwSticks(),750)}
+function endTurn(extra){if(winner!==null)return;if(!extra)turn=(turn+1)%4;phase='roll';score=0;faces=null;refresh();if(extra)toast(players[turn].name+' gets another throw');if(isBot())later(()=>throwSticks(),750)}
 function openWin(){openDialog(`<h2>${players[winner].name==='You'?'You won!':players[winner].name+' wins!'}</h2><p>All four gotiyan reached the centre. Well played!</p><button class="roll" id="again">Play again</button>`);$('again').onclick=()=>{closeDialog();setup()}}
 function openDialog(html){$('dialogContent').innerHTML=html;$('overlay').hidden=false;isDialogOpen=true;refresh()}
 function closeDialog(){$('overlay').hidden=true;isDialogOpen=false;refresh();if(phase==='roll'&&!isHuman())later(()=>throwSticks(),350)}
@@ -173,7 +177,7 @@ $('cameraBtn').onclick=()=>{if(document.pointerLockElement===C)document.exitPoin
 els.roll.onclick=()=>{if(winner!==null){setup();return}if(isHuman())throwSticks()};
 els.choices.onclick=e=>{let b=e.target.closest('button');if(b&&phase==='choose'&&isHuman())moveToken(players[turn].tokens[+b.dataset.i])};
 C.addEventListener('pointerdown',e=>{if(e.button!==0||isDialogOpen)return;dragLook={x:e.clientX,y:e.clientY,moved:0};C.setPointerCapture(e.pointerId)});
-C.addEventListener('pointermove',e=>{if(document.pointerLockElement===C){lookYaw-=e.movementX*.0028;lookPitch=clamp(lookPitch-e.movementY*.0022,-.72,.58);return}if(!dragLook)return;let dx=e.clientX-dragLook.x,dy=e.clientY-dragLook.y;dragLook.x=e.clientX;dragLook.y=e.clientY;dragLook.moved+=Math.abs(dx)+Math.abs(dy);lookYaw-=dx*.006;lookPitch=clamp(lookPitch-dy*.004,-.72,.58)});
+C.addEventListener('pointermove',e=>{let sens=window.gameSettings?.sensitivity||.0065,inv=window.gameSettings?.invertY?-1:1;if(document.pointerLockElement===C){lookYaw=clamp(lookYaw-e.movementX*sens,-.72,.72);lookPitch=clamp(lookPitch-e.movementY*sens*.8*inv,-.28,.20);return}if(!dragLook)return;let dx=e.clientX-dragLook.x,dy=e.clientY-dragLook.y;dragLook.x=e.clientX;dragLook.y=e.clientY;dragLook.moved+=Math.abs(dx)+Math.abs(dy);lookYaw=clamp(lookYaw-dx*sens*1.5,-.72,.72);lookPitch=clamp(lookPitch-dy*sens*inv,-.28,.20)});
 C.addEventListener('pointerup',e=>{if(dragLook&&dragLook.moved<7&&phase==='choose'&&isHuman()){let rect=C.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top,best=null,d=Infinity;for(let t of legalMoves()){let p=R.project([t.display[0],.15,t.display[1]]),dist=Math.hypot(x-p[0],y-p[1]);if(dist<d){best=t;d=dist}}if(best&&d<Math.max(30,Math.min(C.clientWidth,C.clientHeight)*.075))moveToken(best)}dragLook=null});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isDialogOpen)closeDialog();if(e.code==='Space'&&phase==='roll'&&isHuman()&&!isDialogOpen&&e.target===C){e.preventDefault();throwSticks()}});
 // Actual 3D tokens: red bangle pieces, peanuts, glossy dark seeds and ridged shells.
@@ -194,29 +198,37 @@ function drawToken(t,now){let p=players[t.owner],x=t.display[0],z=t.display[1],y
 function drawSticks(now){let obj=toss||sticks;if(!obj){obj={owner:turn,arr:[0,1,2,3].map(i=>({white:false,x0:(i-1.5)*.39,dx:(i-1.5)*.39,z0:3.02,dz:3.02,finalYaw:PI/2+(i%2?.07:-.07),spin:0,delay:0}))}};for(let [i,s] of obj.arr.entries()){let t=toss?clamp((now-obj.start-s.delay)/1220,0,1):1;let b=t<.76?Math.sin(t/.76*PI)*1.02:Math.abs(Math.sin((t-.76)/.24*PI*2))*Math.pow(1-t,1.5)*1.25;let q=1-Math.pow(1-t,2),x=mix(s.x0,s.dx,q),z=mix(s.z0,s.dz,q),[wx,wz]=rotateXZ(x,z,obj.owner);
  let turnRot=-obj.owner*PI/2,roll=s.spin*t+(t===1?0:Math.sin(t*15)*.2),yaw=mix(.6,s.finalYaw,q)+turnRot,tilt=Math.sin(t*TAU*2)*(1-t)*.36;
  // D-section shape lies flat whichever face lands upward.
- const y=(t===1?(s.white?.079:.033):.085)+b;
+ const landed=t===1?(s.white?.079:.033):.085,y=mix(.52,landed,q)+b;
  R.draw(item('plane',[wx,.026,wz],[.75,1,.45],'#33271b',5,[0,yaw,0],.32*(1-b*.4)));
  const model=M4.mul(M4.t(wx,y,wz),M4.mul(M4.y(yaw),M4.mul(M4.z(tilt),M4.x(roll))));
  R.draw({mesh:mesh.stickDark,model,color:rgb('#784821'),mat:3});R.draw({mesh:mesh.stickWhite,model,color:rgb('#e7d6ad'),mat:3});
 }}
+function drawThrowHands(){if(!toss)return;let progress=clamp((performance.now()-toss.start)/1050,0,1),yaw=camYaw,forward=[Math.sin(yaw),0,-Math.cos(yaw)],right=[Math.cos(yaw),0,Math.sin(yaw)],eye=camPos,parts=[];for(let side of [-1,1]){let lift=Math.sin(progress*PI)*.34+progress*.12,start=[eye[0]+forward[0]*.08+right[0]*side*.42,eye[1]-.88,eye[2]+forward[2]*.08+right[2]*side*.42],end=[eye[0]+forward[0]*.48+right[0]*side*.16,eye[1]-.48+lift,eye[2]+forward[2]*.48+right[2]*side*.16];limb(parts,start,end,.11,players[toss.owner]?.shirt||'#b85b46',6);parts.push(item('sphere',end,[.115,.085,.115],players[toss.owner]?.skin||'#b98057',0))}for(let o of parts)R.draw(o)}
 let last=performance.now();
 function render(now){
  let dt=Math.min(80,now-last);last=now;
- let aspect=C.clientWidth/C.clientHeight,portrait=aspect<.85;let viewKey=selectedCam+':'+(mode==='local'?turn:0);if(R.software&&R.viewKey!==viewKey){R.viewKey=viewKey;R.backReady=false}
+ let aspect=C.clientWidth/C.clientHeight,portrait=aspect<.85,selfSeat=mode==='local'?turn:mode==='online'?Online.localIndex:0;let viewKey=selfSeat+':'+(mode==='local'?turn:0);if(R.software&&R.viewKey!==viewKey){R.viewKey=viewKey;R.backReady=false}
  // The camera sits at the current player's place; mouse input turns the view.
- let targetYaw=(mode==='local'?turn*PI/2:0)+lookYaw;
+ let targetYaw=(mode==='local'?turn:mode==='online'?Online.localIndex:0)*PI/2+lookYaw;
  let diff=(targetYaw-camYaw+PI*3)%TAU-PI;camYaw+=diff*Math.min(1,dt*.008);
- let radius=4.0,eye=[radius*Math.sin(camYaw),1.63,radius*Math.cos(camYaw)];
+ let radius=4.48,eye=[radius*Math.sin(camYaw),1.63,radius*Math.cos(camYaw)];
  let target=[eye[0]+Math.sin(camYaw)*Math.cos(lookPitch)*5,eye[1]+Math.sin(lookPitch)*5,eye[2]-Math.cos(camYaw)*Math.cos(lookPitch)*5];
  camPos=camPos.map((v,i)=>mix(v,eye[i],Math.min(1,dt*.008)));camAt=camAt.map((v,i)=>mix(v,target[i],Math.min(1,dt*.008)));
- R.frame(camPos,camAt,(portrait?76:68)*PI/180);
+ R.frame(camPos,camAt,(portrait?73:65)*PI/180);
  if(!R.software||R.needsBackdrop){for(let o of staticScene)R.draw(o);
  for(let s of shadows)R.draw(s);
- for(let [i,ch] of characters.entries()){let near=selectedCam===0&&i===(mode==='local'?turn:0);for(let o of ch.parts){if(near&&o.model[13]>.50)continue;R.draw({...o,model:M4.mul(ch.root,o.model)})}}}if(R.software)R.commitBackdrop();
+ for(let [i,ch] of characters.entries()){let near=i===selfSeat;for(let o of ch.parts){if(near&&o.model[13]>.50)continue;R.draw({...o,model:M4.mul(ch.root,o.model)})}}}if(R.software)R.commitBackdrop();
  // Smoothly settle tokens sharing a square.
  for(let p of players)for(let t of p.tokens){if(!moveAnim||moveAnim.token!==t)t.display=t.display.map((v,i)=>mix(v,t.target[i],Math.min(1,dt*.012)));drawToken(t,now)}
- drawSticks(now);if(R.software)R.finish();
- for(let [i,p] of players.entries()){let l=$('label'+i);if(!l)continue;let a=R.project([p.seat[0],2.12,p.seat[1]]);l.style.left=a[0]+'px';l.style.top=a[1]+'px';l.classList.toggle('self',selectedCam===0&&i===(mode==='local'?turn:0))}
+ drawSticks(now);drawThrowHands();if(R.software)R.finish();
+ for(let [i,p] of players.entries()){let l=$('label'+i);if(!l)continue;let a=R.project([p.seat[0],2.12,p.seat[1]]);l.style.left=a[0]+'px';l.style.top=a[1]+'px';l.classList.toggle('self',i===selfSeat)}
  requestAnimationFrame(render);
 }
+window.GameNet={
+ startOnline(){setup('online');window.MenuUI?.enterGame()},
+ dismissDialog(){isDialogOpen=false;refresh()},
+ hostAction(slot,action){if(!Online.host||slot!==turn||!action)return;if(action.type==='throw'&&phase==='roll')throwSticks();else if(action.type==='move'&&phase==='choose'){let t=players[turn]?.tokens?.[action.token];if(t)moveToken(t)}},
+ applySnapshot(s){if(!s||!Array.isArray(s.players))return;mode='online';turn=s.turn;phase=s.phase;score=s.score;faces=s.faces;winner=s.winner;players=s.players.map((p,i)=>({...PINFO[i],...p,tokens:p.tokens.map(t=>({...t}))}));toss=s.toss?{...s.toss,start:performance.now()-s.toss.elapsed}:null;sticks=s.sticks||null;moveAnim=null;layoutTokens();refresh();if(phase==='win')toast('Game finished')},
+ dropSlot(slot){if(players?.[slot]){players[slot].onlineHuman=false;players[slot].name+=' · CPU';refresh();toast(players[slot].name+' disconnected; CPU will continue')}}
+};
 setup();requestAnimationFrame(render);

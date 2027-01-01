@@ -57,7 +57,7 @@ class Renderer{
   gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.clearColor(.62,.66,.55,1);
   this.lastMesh=null;this.vp=M4.id();this.resize();
  }
- resize(){let c=this.canvas, d=Math.min(devicePixelRatio||1,1.65),w=Math.max(1,Math.round(c.clientWidth*d)),h=Math.max(1,Math.round(c.clientHeight*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h;this.gl.viewport(0,0,w,h)}}
+ resize(){let c=this.canvas,q=window.gameSettings?.graphics==='low'?.72:window.gameSettings?.graphics==='balanced'?.88:1,d=Math.min(devicePixelRatio||1,1.65)*q,w=Math.max(1,Math.round(c.clientWidth*d)),h=Math.max(1,Math.round(c.clientHeight*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h;this.gl.viewport(0,0,w,h)}}
  mesh(data){let gl=this.gl,buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);return {buf,count:data.length/6}}
  frame(eye,at,fov){this.resize();let gl=this.gl,c=this.canvas;gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.depthMask(true);this.lastMesh=null;this.vp=M4.mul(M4.perspective(fov,c.width/c.height,.08,70),M4.look(eye,at));gl.uniformMatrix4fv(this.u.uVP,false,this.vp);gl.uniform3fv(this.u.uEye,eye);}
  draw(o){let gl=this.gl; if(this.lastMesh!==o.mesh){gl.bindBuffer(gl.ARRAY_BUFFER,o.mesh.buf);gl.enableVertexAttribArray(this.pos);gl.enableVertexAttribArray(this.norm);gl.vertexAttribPointer(this.pos,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(this.norm,3,gl.FLOAT,false,24,12);this.lastMesh=o.mesh}gl.uniformMatrix4fv(this.u.uModel,false,o.model);gl.uniform3fv(this.u.uColor,o.color);gl.uniform1f(this.u.uMaterial,o.mat||0);gl.uniform1f(this.u.uAlpha,o.alpha??1);gl.drawArrays(gl.TRIANGLES,0,o.mesh.count)}
@@ -74,7 +74,7 @@ function stickData(){let dark=[],white=[],seg=14;const P=(i,x)=>{let a=i/seg*Mat
 // Perspective-correct CPU renderer for browsers without WebGL. Same 3D geometry and camera.
 class SoftwareRenderer{
  constructor(canvas){this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});if(!this.ctx)throw Error('Canvas renderer unavailable');this.back=document.createElement('canvas');this.bctx=this.back.getContext('2d',{alpha:false});this.queue=[];this.software=true;this.lastCamera=null;this.backReady=false;this.resize()}
- resize(){let c=this.canvas,ratio=Math.min(devicePixelRatio||1,1.15),w=Math.max(1,Math.round(c.clientWidth*ratio)),h=Math.max(1,Math.round(c.clientHeight*ratio));if(c.width!==w||c.height!==h){c.width=w;c.height=h;this.back.width=w;this.back.height=h;this.backReady=false}this.width=w;this.height=h}
+ resize(){let c=this.canvas,q=window.gameSettings?.graphics==='low'?.65:window.gameSettings?.graphics==='balanced'?.82:1,ratio=Math.min(devicePixelRatio||1,1.15)*q,w=Math.max(1,Math.round(c.clientWidth*ratio)),h=Math.max(1,Math.round(c.clientHeight*ratio));if(c.width!==w||c.height!==h){c.width=w;this.back.width=w;this.back.height=h;this.backReady=false}this.width=w;this.height=h}
  mesh(data){return {data:Float32Array.from(data),count:data.length/6}}
  frame(eye,at,fov){
   this.resize();this.eye=eye;let key=[...eye,...at,fov];this.needsBackdrop=!this.backReady||!this.lastCamera||key.some((n,i)=>Math.abs(n-this.lastCamera[i])>.045);
